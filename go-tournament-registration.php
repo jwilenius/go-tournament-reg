@@ -49,9 +49,16 @@ function gtr_deactivate_plugin() {
 // Initialize plugin
 add_action('plugins_loaded', 'gtr_init');
 
+function gtr_form_handler(): GTR_Form_Handler {
+    static $handler;
+    if (!isset($handler)) {
+        $handler = new GTR_Form_Handler();
+    }
+    return $handler;
+}
+
 function gtr_init() {
-    // Initialize form handler
-    new GTR_Form_Handler();
+    gtr_form_handler();
 
     // Initialize admin
     if (is_admin()) {
@@ -76,7 +83,8 @@ function gtr_registration_shortcode($atts) {
     $rounds = max(0, min(20, intval($atts['rounds']))); // Limit 0-20 rounds
 
     ob_start();
-    GTR_Display::render_registration_page($tournament_slug, $title, $rounds);
+    $state = gtr_form_handler()->get_form_state($tournament_slug);
+    GTR_Display::render_registration_page($tournament_slug, $title, $rounds, $state);
     return ob_get_clean();
 }
 

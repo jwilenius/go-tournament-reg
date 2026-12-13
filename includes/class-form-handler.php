@@ -10,6 +10,13 @@ if (!defined('ABSPATH')) {
 
 class GTR_Form_Handler {
 
+    // Rejected submissions render in the same request. Never cache contact details.
+    private $form_state = array();
+
+    public function get_form_state(string $tournament_slug): array {
+        return $this->form_state[$tournament_slug] ?? array();
+    }
+
     public function __construct() {
         add_action('init', array($this, 'handle_form_submission'));
         add_action('wp_ajax_gtr_egd_lookup', array($this, 'handle_egd_lookup'));
@@ -52,27 +59,29 @@ class GTR_Form_Handler {
         // Archive is a stricter state but also implies the form is closed.
         $tournament_slug = sanitize_text_field($form_input['tournament_slug'] ?? 'default');
         if (GTR_Database::is_tournament_archived($tournament_slug)) {
-            set_transient('gtr_form_errors', array('archived' => 'This tournament has ended; registration is closed.'), 45);
+            $this->form_state[$tournament_slug]['errors'] = array('archived' => 'This tournament has ended; registration is closed.');
             return;
         }
         if (GTR_Database::is_tournament_locked($tournament_slug)) {
-            set_transient('gtr_form_errors', array('locked' => 'Registration for this tournament is currently locked.'), 45);
+            $this->form_state[$tournament_slug]['errors'] = array('locked' => 'Registration for this tournament is currently locked.');
             return;
         }
 
         // Check rate limit
         if (!$this->check_rate_limit()) {
-            set_transient('gtr_form_errors', array('rate_limit' => 'Too many submissions. Please try again later.'), 45);
+            $this->form_state[$tournament_slug]['errors'] = array('rate_limit' => 'Too many submissions. Please try again later.');
             return;
         }
 
         $errors = $this->validate_form_data($form_input);
+        if (empty($errors) && !GTR_Database::insert_registration($form_input)) {
+            $errors['database'] = 'Failed to save registration. Please try again.';
+        }
 
         if (!empty($errors)) {
-            set_transient('gtr_form_errors', $errors, 45);
-            // Store sanitized form data in transient (not raw $_POST)
-            $sanitized_data = array(
-                'tournament_slug' => sanitize_text_field($form_input['tournament_slug'] ?? ''),
+            nocache_headers();
+            $this->form_state[$tournament_slug]['errors'] = $errors;
+            $this->form_state[$tournament_slug]['data'] = array(
                 'first_name' => sanitize_text_field($form_input['first_name'] ?? ''),
                 'last_name' => sanitize_text_field($form_input['last_name'] ?? ''),
                 'player_strength' => sanitize_text_field($form_input['player_strength'] ?? ''),
@@ -83,52 +92,23 @@ class GTR_Form_Handler {
                 'phone_number' => sanitize_text_field($form_input['phone_number'] ?? ''),
                 'rounds' => isset($form_input['rounds']) ? array_map('intval', (array) $form_input['rounds']) : array(),
             );
-            set_transient('gtr_form_data', $sanitized_data, 45);
             return;
         }
 
-        // Insert registration
-        $success = GTR_Database::insert_registration($form_input);
-
-        if ($success) {
-            // Store tournament rounds configuration if provided
-            $tournament_slug = sanitize_text_field($form_input['tournament_slug'] ?? 'default');
-            $tournament_rounds = isset($form_input['tournament_rounds']) ? intval($form_input['tournament_rounds']) : 0;
-            if ($tournament_rounds > 0) {
-                GTR_Database::set_tournament_rounds($tournament_slug, $tournament_rounds);
-            }
-
-            set_transient('gtr_form_success', 'Registration successful!', 45);
-            // Redirect to prevent form resubmission (use hidden field, fallback to referer)
-            $redirect_url = '';
-            if (!empty($form_input['gtr_redirect_url'])) {
-                $redirect_url = esc_url_raw($form_input['gtr_redirect_url']);
-            }
-            if (empty($redirect_url) || !wp_validate_redirect($redirect_url, false)) {
-                $referer = wp_get_referer();
-                $redirect_url = ($referer && wp_validate_redirect($referer, false)) ? $referer : home_url();
-            }
-            // Add anchor to scroll to participant list
-            $redirect_url = add_query_arg('registered', '1', $redirect_url) . '#gtr-participants';
-            wp_redirect($redirect_url);
-            exit;
-        } else {
-            set_transient('gtr_form_errors', array('database' => 'Failed to save registration. Please try again.'), 45);
-            // Store sanitized form data in transient (not raw $_POST)
-            $sanitized_data = array(
-                'tournament_slug' => sanitize_text_field($form_input['tournament_slug'] ?? ''),
-                'first_name' => sanitize_text_field($form_input['first_name'] ?? ''),
-                'last_name' => sanitize_text_field($form_input['last_name'] ?? ''),
-                'player_strength' => sanitize_text_field($form_input['player_strength'] ?? ''),
-                'country' => sanitize_text_field($form_input['country'] ?? ''),
-                'email' => sanitize_email($form_input['email'] ?? ''),
-                'egd_number' => sanitize_text_field($form_input['egd_number'] ?? ''),
-                'gor' => !empty($form_input['gor']) && is_numeric($form_input['gor']) ? intval($form_input['gor']) : '',
-                'phone_number' => sanitize_text_field($form_input['phone_number'] ?? ''),
-                'rounds' => isset($form_input['rounds']) ? array_map('intval', (array) $form_input['rounds']) : array(),
-            );
-            set_transient('gtr_form_data', $sanitized_data, 45);
+        $tournament_rounds = intval($form_input['tournament_rounds'] ?? 0);
+        if ($tournament_rounds > 0) {
+            GTR_Database::set_tournament_rounds($tournament_slug, $tournament_rounds);
         }
+
+        $receipt = wp_generate_uuid4();
+        set_transient('gtr_form_success_' . $receipt, $tournament_slug, 45);
+        $redirect_url = esc_url_raw($form_input['gtr_redirect_url'] ?? '');
+        if (empty($redirect_url) || !wp_validate_redirect($redirect_url, false)) {
+            $referer = wp_get_referer();
+            $redirect_url = ($referer && wp_validate_redirect($referer, false)) ? $referer : home_url();
+        }
+        wp_redirect(add_query_arg('registered', $receipt, $redirect_url) . '#gtr-participants');
+        exit;
     }
 
     /**

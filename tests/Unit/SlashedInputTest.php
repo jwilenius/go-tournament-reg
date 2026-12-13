@@ -28,10 +28,30 @@ class SlashedInputTest extends TestCase {
     public function testRejectedFormRefillsNameWithoutBackslash() {
         $_POST = $this->slashedRegistration(array('player_strength' => '99k'));
 
-        (new GTR_Form_Handler())->handle_form_submission();
+        $handler = new GTR_Form_Handler();
+        $handler->handle_form_submission();
 
         $this->assertNull(GtrDatabaseStub::$saved_registration);
-        $this->assertSame("O'Brien", get_transient('gtr_form_data')['last_name']);
+        $this->assertFalse(get_transient('gtr_form_data'));
+        $this->assertFalse(get_transient('gtr_form_errors'));
+        $state = $handler->get_form_state('default');
+        $this->assertSame("O'Brien", $state['data']['last_name']);
+        $this->assertArrayHasKey('player_strength', $state['errors']);
+        $this->assertSame(array(), $handler->get_form_state('other'));
+        $this->assertSame(array(), (new GTR_Form_Handler())->get_form_state('default'));
+    }
+
+    public function testDatabaseFailureKeepsContactDetailsInThisRequestOnly() {
+        GtrDatabaseStub::$insert_succeeds = false;
+        $_POST = $this->slashedRegistration();
+        $handler = new GTR_Form_Handler();
+        $handler->handle_form_submission();
+
+        $this->assertFalse(get_transient('gtr_form_data'));
+        $state = $handler->get_form_state('default');
+        $this->assertArrayHasKey('database', $state['errors']);
+        $this->assertSame('pat@example.com', $state['data']['email']);
+        $this->assertSame(array(), (new GTR_Form_Handler())->get_form_state('default'));
     }
 
     public function testNameLengthLimitIgnoresAddedBackslash() {
