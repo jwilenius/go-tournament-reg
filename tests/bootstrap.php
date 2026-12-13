@@ -205,9 +205,13 @@ if (!class_exists('GTR_Database')) {
         /** @var array|null Data passed to the last insert_registration or update_registration call */
         public static $saved_registration = null;
 
+        /** @var object[] Rows returned by get_all_registrations */
+        public static $registrations = array();
+
         public static function reset() {
             self::$rows = array();
             self::$saved_registration = null;
+            self::$registrations = array();
         }
     }
 
@@ -240,6 +244,10 @@ if (!class_exists('GTR_Database')) {
             return (object) array('id' => $id, 'tournament_slug' => 'default');
         }
 
+        public static function get_all_registrations($tournament_slug = null) {
+            return GtrDatabaseStub::$registrations;
+        }
+
         public static function get_tournament_rounds($tournament_slug) {
             return 0;
         }
@@ -257,3 +265,4 @@ if (!class_exists('GTR_Database')) {
 require_once __DIR__ . '/../includes/class-registration-validator.php';
 require_once __DIR__ . '/../includes/class-form-handler.php';
 require_once __DIR__ . '/../includes/class-admin-ajax.php';
+require_once __DIR__ . '/../includes/class-admin.php';

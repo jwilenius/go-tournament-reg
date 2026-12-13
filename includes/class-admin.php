@@ -494,6 +494,9 @@ class GTR_Admin {
 
         $output = fopen('php://output', 'w');
 
+        // The empty escape argument makes fputcsv() double every quote, as RFC 4180 requires.
+        // PHP 8.4 and later deprecate leaving the argument out.
+
         // CSV headers
         fputcsv($output, array(
             'ID',
@@ -508,7 +511,7 @@ class GTR_Admin {
             'Phone Number',
             'Rounds',
             'Registration Date'
-        ));
+        ), ',', '"', '');
 
         // CSV data (sanitized to prevent formula injection)
         foreach ($registrations as $registration) {
@@ -525,7 +528,7 @@ class GTR_Admin {
                 $this->sanitize_csv_field($registration->phone_number),
                 $this->sanitize_csv_field($registration->rounds ?? ''),
                 $this->sanitize_csv_field($registration->registration_date)
-            ));
+            ), ',', '"', '');
         }
 
         fclose($output);
