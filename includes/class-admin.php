@@ -30,12 +30,29 @@ class GTR_Admin {
         );
     }
 
+    private function requested_tournament(): ?string {
+        return isset($_GET['tournament']) ? sanitize_text_field(wp_unslash($_GET['tournament'])) : null;
+    }
+
     /**
      * Handle admin actions (delete, export, bulk delete)
      */
     public function handle_admin_actions() {
         if (!current_user_can('manage_options')) {
             return;
+        }
+
+        if (isset($_POST['gtr_copy_settings_nonce'], $_GET['tournament'])) {
+            $slug = $this->requested_tournament();
+            if (!wp_verify_nonce($_POST['gtr_copy_settings_nonce'], 'gtr_copy_settings:' . $slug)) {
+                wp_die('Security check failed');
+            }
+            if (!in_array($slug, GTR_Database::get_all_tournaments(), true)) {
+                wp_die('Tournament no longer exists.');
+            }
+            GTR_Database::copy_legacy_settings($slug);
+            wp_redirect(admin_url('admin.php?page=go-tournament-registration&tournament=' . urlencode($slug)));
+            exit;
         }
 
         // Handle delete single registration
@@ -49,7 +66,7 @@ class GTR_Admin {
 
             $redirect_url = admin_url('admin.php?page=go-tournament-registration&deleted=1');
             if (isset($_GET['tournament'])) {
-                $redirect_url = add_query_arg('tournament', sanitize_text_field($_GET['tournament']), $redirect_url);
+                $redirect_url = add_query_arg('tournament', urlencode($this->requested_tournament()), $redirect_url);
             }
 
             wp_redirect($redirect_url);
@@ -64,7 +81,7 @@ class GTR_Admin {
                 wp_die('Security check failed');
             }
 
-            $tournament_slug = sanitize_text_field($_GET['tournament']);
+            $tournament_slug = $this->requested_tournament();
             $new_state = !GTR_Database::is_tournament_archived($tournament_slug);
             GTR_Database::set_tournament_archived($tournament_slug, $new_state);
             if ($new_state) {
@@ -74,7 +91,7 @@ class GTR_Admin {
 
             $redirect_url = add_query_arg(
                 array(
-                    'tournament' => $tournament_slug,
+                    'tournament' => urlencode($tournament_slug),
                     $new_state ? 'archived' : 'unarchived' => 1,
                 ),
                 admin_url('admin.php?page=go-tournament-registration')
@@ -89,13 +106,13 @@ class GTR_Admin {
                 wp_die('Security check failed');
             }
 
-            $tournament_slug = sanitize_text_field($_GET['tournament']);
+            $tournament_slug = $this->requested_tournament();
             $new_state = !GTR_Database::is_tournament_locked($tournament_slug);
             GTR_Database::set_tournament_locked($tournament_slug, $new_state);
 
             $redirect_url = add_query_arg(
                 array(
-                    'tournament' => $tournament_slug,
+                    'tournament' => urlencode($tournament_slug),
                     $new_state ? 'locked' : 'unlocked' => 1,
                 ),
                 admin_url('admin.php?page=go-tournament-registration')
@@ -113,8 +130,8 @@ class GTR_Admin {
                 wp_die('Security check failed');
             }
 
-            $tournament_slug = sanitize_text_field($_GET['tournament']);
-            $confirm = isset($_GET['confirm']) ? sanitize_text_field($_GET['confirm']) : '';
+            $tournament_slug = $this->requested_tournament();
+            $confirm = isset($_GET['confirm']) ? sanitize_text_field(wp_unslash($_GET['confirm'])) : '';
             if ($confirm !== $tournament_slug) {
                 wp_die('Confirmation slug did not match. Tournament not deleted.');
             }
@@ -135,7 +152,7 @@ class GTR_Admin {
                 wp_die('Security check failed');
             }
 
-            $tournament_slug = sanitize_text_field($_GET['tournament']);
+            $tournament_slug = $this->requested_tournament();
             $count = GTR_Database::delete_all_by_tournament($tournament_slug);
 
             wp_redirect(admin_url('admin.php?page=go-tournament-registration&deleted_all=' . $count));
@@ -148,7 +165,7 @@ class GTR_Admin {
                 wp_die('Security check failed');
             }
 
-            $tournament_filter = isset($_GET['tournament']) ? sanitize_text_field($_GET['tournament']) : null;
+            $tournament_filter = $this->requested_tournament();
             $this->export_csv($tournament_filter);
             exit;
         }
@@ -159,7 +176,7 @@ class GTR_Admin {
                 wp_die('Security check failed');
             }
 
-            $tournament_filter = isset($_GET['tournament']) ? sanitize_text_field($_GET['tournament']) : null;
+            $tournament_filter = $this->requested_tournament();
             $tournament_rounds = $tournament_filter ? GTR_Database::get_tournament_rounds($tournament_filter) : 0;
             $this->export_opengotha($tournament_filter, $tournament_rounds);
             exit;
@@ -171,7 +188,7 @@ class GTR_Admin {
                 wp_die('Security check failed');
             }
 
-            $tournament_filter = isset($_GET['tournament']) ? sanitize_text_field($_GET['tournament']) : null;
+            $tournament_filter = $this->requested_tournament();
             $tournament_rounds = $tournament_filter ? GTR_Database::get_tournament_rounds($tournament_filter) : 0;
             $this->export_macmahon($tournament_filter, $tournament_rounds);
             exit;
@@ -192,7 +209,7 @@ class GTR_Admin {
 
         // Always require a tournament to be selected
         // Default to first tournament if none specified
-        $tournament_filter = isset($_GET['tournament']) ? sanitize_text_field($_GET['tournament']) : null;
+        $tournament_filter = $this->requested_tournament();
 
         if (empty($tournament_filter) && !empty($all_tournaments)) {
             $tournament_filter = $all_tournaments[0];
@@ -206,6 +223,18 @@ class GTR_Admin {
         ?>
         <div class="wrap">
             <h1>Go Tournament Registrations</h1>
+
+            <?php if (in_array($tournament_filter, $all_tournaments, true) && GTR_Database::missing_legacy_settings($tournament_filter)): ?>
+                <div class="notice notice-warning">
+                    <p>Older versions removed quotes from tournament IDs when saving settings.
+                    Copy settings from <code><?php echo esc_html(sanitize_key($tournament_filter)); ?></code> only if they belong to <code><?php echo esc_html($tournament_filter); ?></code>.
+                    This fills missing rounds, lock status, archive status and final count without changing existing settings.</p>
+                    <form method="post" action="<?php echo esc_url(admin_url('admin.php?page=go-tournament-registration&tournament=' . urlencode($tournament_filter))); ?>">
+                        <?php wp_nonce_field('gtr_copy_settings:' . $tournament_filter, 'gtr_copy_settings_nonce'); ?>
+                        <p><button class="button" type="submit">Copy missing settings</button></p>
+                    </form>
+                </div>
+            <?php endif; ?>
 
             <?php if (isset($_GET['deleted'])): ?>
                 <div class="notice notice-success is-dismissible">
@@ -279,9 +308,9 @@ class GTR_Admin {
             <?php if ($tournament_filter): ?>
                 <div class="gtr-admin-actions" style="margin: 20px 0; display: flex; align-items: center; gap: 15px; flex-wrap: wrap;">
                     <?php
-                    $export_csv_url = add_query_arg('tournament', $tournament_filter, admin_url('admin.php?page=go-tournament-registration&action=export_csv'));
-                    $export_opengotha_url = add_query_arg('tournament', $tournament_filter, admin_url('admin.php?page=go-tournament-registration&action=export_opengotha'));
-                    $export_macmahon_url = add_query_arg('tournament', $tournament_filter, admin_url('admin.php?page=go-tournament-registration&action=export_macmahon'));
+                    $export_csv_url = add_query_arg('tournament', urlencode($tournament_filter), admin_url('admin.php?page=go-tournament-registration&action=export_csv'));
+                    $export_opengotha_url = add_query_arg('tournament', urlencode($tournament_filter), admin_url('admin.php?page=go-tournament-registration&action=export_opengotha'));
+                    $export_macmahon_url = add_query_arg('tournament', urlencode($tournament_filter), admin_url('admin.php?page=go-tournament-registration&action=export_macmahon'));
                     ?>
                     <a href="<?php echo wp_nonce_url($export_csv_url, 'gtr_export_csv'); ?>" class="button button-primary">
                         Export to CSV
@@ -425,7 +454,7 @@ class GTR_Admin {
                                     <?php
                                     $delete_url = admin_url('admin.php?page=go-tournament-registration&action=delete&id=' . $registration->id);
                                     if ($tournament_filter) {
-                                        $delete_url = add_query_arg('tournament', $tournament_filter, $delete_url);
+                                        $delete_url = add_query_arg('tournament', urlencode($tournament_filter), $delete_url);
                                     }
                                     ?>
                                     <button type="button" class="button button-small gtr-edit-row">Edit</button>
@@ -484,7 +513,7 @@ class GTR_Admin {
 
         $filename = 'go-tournament-registrations';
         if ($tournament_filter) {
-            $filename .= '-' . $tournament_filter;
+            $filename .= '-' . sanitize_file_name($tournament_filter);
         }
         $filename .= '-' . date('Y-m-d') . '.csv';
 
@@ -610,7 +639,7 @@ class GTR_Admin {
 
         $filename = 'opengotha';
         if ($tournament_filter) {
-            $filename .= '-' . $tournament_filter;
+            $filename .= '-' . sanitize_file_name($tournament_filter);
         }
         $filename .= '-' . date('Y-m-d') . '.xml';
 
@@ -662,7 +691,7 @@ class GTR_Admin {
 
         $filename = 'macmahon';
         if ($tournament_filter) {
-            $filename .= '-' . $tournament_filter;
+            $filename .= '-' . sanitize_file_name($tournament_filter);
         }
         $filename .= '-' . date('Y-m-d') . '.txt';
 
