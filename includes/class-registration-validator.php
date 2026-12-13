@@ -29,14 +29,14 @@ class GTR_Registration_Validator {
         $first_name = isset($data['first_name']) ? (string) $data['first_name'] : '';
         if (!preg_match('/\S/u', $first_name)) {
             $errors['first_name'] = 'First name is required.';
-        } elseif (strlen($first_name) > 30) {
+        } elseif (mb_strlen($first_name, 'UTF-8') > 30) {
             $errors['first_name'] = 'First name must not exceed 30 characters.';
         }
 
         $last_name = isset($data['last_name']) ? (string) $data['last_name'] : '';
         if (!preg_match('/\S/u', $last_name)) {
             $errors['last_name'] = 'Last name is required.';
-        } elseif (strlen($last_name) > 30) {
+        } elseif (mb_strlen($last_name, 'UTF-8') > 30) {
             $errors['last_name'] = 'Last name must not exceed 30 characters.';
         }
 

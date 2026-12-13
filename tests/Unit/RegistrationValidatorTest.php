@@ -58,6 +58,20 @@ class RegistrationValidatorTest extends TestCase {
         $this->assertArrayNotHasKey('last_name', $ok);
     }
 
+    public function testNameLimitCountsUnicodeCharacters() {
+        $input = $this->validInput(array(
+            'first_name' => str_repeat('真', 30),
+            'last_name' => str_repeat('Å', 30),
+        ));
+        $this->assertSame(array(), GTR_Registration_Validator::validate($input));
+
+        $input['first_name'] .= '子';
+        $input['last_name'] .= 'ö';
+        $errors = GTR_Registration_Validator::validate($input);
+        $this->assertArrayHasKey('first_name', $errors);
+        $this->assertArrayHasKey('last_name', $errors);
+    }
+
     public function testCountryRequired() {
         $errors = GTR_Registration_Validator::validate($this->validInput(array(
             'country' => '',
