@@ -27,14 +27,14 @@ class GTR_Registration_Validator {
         $errors = array();
 
         $first_name = isset($data['first_name']) ? (string) $data['first_name'] : '';
-        if ($first_name === '') {
+        if (!preg_match('/\S/u', $first_name)) {
             $errors['first_name'] = 'First name is required.';
         } elseif (strlen($first_name) > 30) {
             $errors['first_name'] = 'First name must not exceed 30 characters.';
         }
 
         $last_name = isset($data['last_name']) ? (string) $data['last_name'] : '';
-        if ($last_name === '') {
+        if (!preg_match('/\S/u', $last_name)) {
             $errors['last_name'] = 'Last name is required.';
         } elseif (strlen($last_name) > 30) {
             $errors['last_name'] = 'Last name must not exceed 30 characters.';
@@ -62,7 +62,7 @@ class GTR_Registration_Validator {
         }
 
         $phone = isset($data['phone_number']) ? (string) $data['phone_number'] : '';
-        if ($phone === '') {
+        if (!preg_match('/\S/u', $phone)) {
             $errors['phone_number'] = 'Phone number is required.';
         } elseif (strlen($phone) > 20) {
             $errors['phone_number'] = 'Phone number must not exceed 20 characters.';

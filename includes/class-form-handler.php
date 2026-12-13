@@ -136,12 +136,12 @@ class GTR_Form_Handler {
         }
 
         $normalized = array(
-            'first_name' => $data['first_name'] ?? '',
-            'last_name' => $data['last_name'] ?? '',
+            'first_name' => sanitize_text_field($data['first_name'] ?? ''),
+            'last_name' => sanitize_text_field($data['last_name'] ?? ''),
             'player_strength' => $data['player_strength'] ?? '',
             'country' => $data['country'] ?? '',
             'email' => $data['email'] ?? '',
-            'phone_number' => $data['phone_number'] ?? '',
+            'phone_number' => sanitize_text_field($data['phone_number'] ?? ''),
             'egd_number' => $data['egd_number'] ?? '',
             'rounds' => $rounds,
         );
