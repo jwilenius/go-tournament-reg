@@ -110,7 +110,7 @@ class ValidationTest extends TestCase {
         $this->assertEquals('', sanitize_email('missing@domain'));
     }
 
-    public function testTransientDataSanitization() {
+    public function testFormDataSanitization() {
         // Simulate the sanitized data array structure
         $raw_post = [
             'first_name' => '<script>alert("xss")</script>John',

@@ -16,14 +16,15 @@ class GTR_Display {
      * @param string $title Optional title to display
      * @param int $rounds Number of rounds in the tournament (0 = no round selection)
      */
-    public static function render_registration_page($tournament_slug = 'default', $title = '', $rounds = 0) {
+    public static function render_registration_page($tournament_slug = 'default', $title = '', $rounds = 0, $state = array()) {
         echo '<div class="gtr-container">';
 
         if (!empty($title)) {
             echo '<h1 class="gtr-tournament-title">' . esc_html($title) . '</h1>';
         }
 
-        self::render_messages();
+        $errors = $state['errors'] ?? array();
+        self::render_messages($tournament_slug, $errors);
 
         // Archived tournaments hide both the form and the participant list,
         // showing only the "ended with N participants" banner. The participant
@@ -40,7 +41,7 @@ class GTR_Display {
             return;
         }
 
-        self::render_registration_form($tournament_slug, $rounds);
+        self::render_registration_form($tournament_slug, $rounds, $state['data'] ?? array(), $errors);
         self::render_participant_list($tournament_slug);
 
         echo '</div>';
@@ -62,15 +63,14 @@ class GTR_Display {
     /**
      * Render success and error messages
      */
-    private static function render_messages() {
-        $success = get_transient('gtr_form_success');
-        if ($success) {
-            echo '<div class="gtr-message gtr-success">' . esc_html($success) . '</div>';
-            delete_transient('gtr_form_success');
+    private static function render_messages($tournament_slug, array $errors) {
+        $receipt = $_GET['registered'] ?? '';
+        if (wp_is_uuid($receipt, 4) && get_transient('gtr_form_success_' . $receipt) === $tournament_slug) {
+            echo '<div class="gtr-message gtr-success">Registration successful!</div>';
+            delete_transient('gtr_form_success_' . $receipt);
         }
 
-        $errors = get_transient('gtr_form_errors');
-        if ($errors && is_array($errors)) {
+        if ($errors) {
             echo '<div class="gtr-message gtr-error">';
             echo '<ul>';
             foreach ($errors as $error) {
@@ -86,14 +86,7 @@ class GTR_Display {
      * @param string $tournament_slug Tournament identifier
      * @param int $rounds Number of rounds in the tournament
      */
-    private static function render_registration_form($tournament_slug = 'default', $rounds = 0) {
-        $form_data = get_transient('gtr_form_data');
-        $errors = get_transient('gtr_form_errors');
-
-        // Clear transients after retrieving
-        delete_transient('gtr_form_data');
-        delete_transient('gtr_form_errors');
-
+    private static function render_registration_form($tournament_slug, $rounds, array $form_data, array $errors) {
         if (GTR_Database::is_tournament_locked($tournament_slug)) {
             ?>
             <div id="gtr-registration" class="gtr-registration-form gtr-registration-locked">

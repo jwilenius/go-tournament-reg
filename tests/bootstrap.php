@@ -171,6 +171,16 @@ if (!function_exists('add_query_arg')) {
  */
 class RequestEndedException extends Exception {}
 
+if (!function_exists('nocache_headers')) {
+    function nocache_headers() {}
+}
+
+if (!function_exists('wp_generate_uuid4')) {
+    function wp_generate_uuid4() {
+        return '4569cdb6-3363-4282-85ca-97c64d802768';
+    }
+}
+
 if (!function_exists('wp_redirect')) {
     function wp_redirect($location) {
         throw new RequestEndedException('redirect');
@@ -204,6 +214,7 @@ if (!class_exists('GTR_Database')) {
 
         /** @var array|null Data passed to the last insert_registration or update_registration call */
         public static $saved_registration = null;
+        public static $insert_succeeds = true;
 
         /** @var object[] Rows returned by get_all_registrations */
         public static $registrations = array();
@@ -211,6 +222,7 @@ if (!class_exists('GTR_Database')) {
         public static function reset() {
             self::$rows = array();
             self::$saved_registration = null;
+            self::$insert_succeeds = true;
             self::$registrations = array();
         }
     }
@@ -232,7 +244,7 @@ if (!class_exists('GTR_Database')) {
 
         public static function insert_registration($data) {
             GtrDatabaseStub::$saved_registration = $data;
-            return true;
+            return GtrDatabaseStub::$insert_succeeds;
         }
 
         public static function update_registration($id, $data) {
