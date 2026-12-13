@@ -41,18 +41,21 @@ class GTR_Admin_Ajax {
         $tournament_slug = (string) $existing->tournament_slug;
         $tournament_rounds = GTR_Database::get_tournament_rounds($tournament_slug);
 
-        $rounds_csv = isset($_POST['rounds']) ? (string) $_POST['rounds'] : '';
+        // WordPress adds backslashes to $_POST; remove them before validating or storing.
+        $form_input = wp_unslash($_POST);
+
+        $rounds_csv = isset($form_input['rounds']) ? (string) $form_input['rounds'] : '';
         $rounds = GTR_Registration_Validator::parse_rounds_csv($rounds_csv);
 
         $input = array(
-            'first_name' => isset($_POST['first_name']) ? sanitize_text_field($_POST['first_name']) : '',
-            'last_name' => isset($_POST['last_name']) ? sanitize_text_field($_POST['last_name']) : '',
-            'player_strength' => isset($_POST['player_strength']) ? sanitize_text_field($_POST['player_strength']) : '',
-            'country' => isset($_POST['country']) ? sanitize_text_field($_POST['country']) : '',
-            'email' => isset($_POST['email']) ? sanitize_email($_POST['email']) : '',
-            'egd_number' => isset($_POST['egd_number']) ? sanitize_text_field($_POST['egd_number']) : '',
-            'gor' => isset($_POST['gor']) ? sanitize_text_field($_POST['gor']) : '',
-            'phone_number' => isset($_POST['phone_number']) ? sanitize_text_field($_POST['phone_number']) : '',
+            'first_name' => isset($form_input['first_name']) ? sanitize_text_field($form_input['first_name']) : '',
+            'last_name' => isset($form_input['last_name']) ? sanitize_text_field($form_input['last_name']) : '',
+            'player_strength' => isset($form_input['player_strength']) ? sanitize_text_field($form_input['player_strength']) : '',
+            'country' => isset($form_input['country']) ? sanitize_text_field($form_input['country']) : '',
+            'email' => isset($form_input['email']) ? sanitize_email($form_input['email']) : '',
+            'egd_number' => isset($form_input['egd_number']) ? sanitize_text_field($form_input['egd_number']) : '',
+            'gor' => isset($form_input['gor']) ? sanitize_text_field($form_input['gor']) : '',
+            'phone_number' => isset($form_input['phone_number']) ? sanitize_text_field($form_input['phone_number']) : '',
             'rounds' => $rounds,
         );
 

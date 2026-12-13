@@ -124,6 +124,71 @@ if (!function_exists('wp_get_referer')) {
     }
 }
 
+/**
+ * Mock WordPress wp_unslash function
+ */
+if (!function_exists('wp_unslash')) {
+    function wp_unslash($value) {
+        return is_array($value) ? array_map('wp_unslash', $value) : stripslashes($value);
+    }
+}
+
+/**
+ * Mock WordPress hook, permission, and URL functions used by the request handlers
+ */
+if (!function_exists('add_action')) {
+    function add_action($hook, $callback) {
+        return true;
+    }
+}
+
+if (!function_exists('wp_verify_nonce')) {
+    function wp_verify_nonce($nonce, $action) {
+        return 1;
+    }
+}
+
+if (!function_exists('current_user_can')) {
+    function current_user_can($capability) {
+        return true;
+    }
+}
+
+if (!function_exists('esc_url_raw')) {
+    function esc_url_raw($url) {
+        return $url;
+    }
+}
+
+if (!function_exists('add_query_arg')) {
+    function add_query_arg($key, $value, $url) {
+        return $url . '?' . $key . '=' . $value;
+    }
+}
+
+/**
+ * Thrown by the mocks below in place of the exit that ends a real request
+ */
+class RequestEndedException extends Exception {}
+
+if (!function_exists('wp_redirect')) {
+    function wp_redirect($location) {
+        throw new RequestEndedException('redirect');
+    }
+}
+
+if (!function_exists('wp_send_json_success')) {
+    function wp_send_json_success($data = null) {
+        throw new RequestEndedException('success');
+    }
+}
+
+if (!function_exists('wp_send_json_error')) {
+    function wp_send_json_error($data = null, $status_code = null) {
+        throw new RequestEndedException('error: ' . json_encode($data));
+    }
+}
+
 // Autoload test helpers
 require_once __DIR__ . '/TestHelpers.php';
 
@@ -137,8 +202,12 @@ if (!class_exists('GTR_Database')) {
         /** @var array<int, array{email:string,tournament_slug:string,id:int}> */
         public static $rows = array();
 
+        /** @var array|null Data passed to the last insert_registration or update_registration call */
+        public static $saved_registration = null;
+
         public static function reset() {
             self::$rows = array();
+            self::$saved_registration = null;
         }
     }
 
@@ -156,26 +225,35 @@ if (!class_exists('GTR_Database')) {
             }
             return false;
         }
-    }
-}
 
-/**
- * Minimal stub for GTR_Form_Handler::get_country_list — the validator now uses it
- * to check the country against the allowlist.
- */
-if (!class_exists('GTR_Form_Handler')) {
-    class GTR_Form_Handler {
-        public static function get_country_list() {
-            return array(
-                'DE' => 'Germany',
-                'FR' => 'France',
-                'GB' => 'United Kingdom',
-                'US' => 'United States',
-                'SE' => 'Sweden',
-                'JP' => 'Japan',
-            );
+        public static function insert_registration($data) {
+            GtrDatabaseStub::$saved_registration = $data;
+            return true;
+        }
+
+        public static function update_registration($id, $data) {
+            GtrDatabaseStub::$saved_registration = $data;
+            return true;
+        }
+
+        public static function get_registration($id) {
+            return (object) array('id' => $id, 'tournament_slug' => 'default');
+        }
+
+        public static function get_tournament_rounds($tournament_slug) {
+            return 0;
+        }
+
+        public static function is_tournament_archived($tournament_slug) {
+            return false;
+        }
+
+        public static function is_tournament_locked($tournament_slug) {
+            return false;
         }
     }
 }
 
 require_once __DIR__ . '/../includes/class-registration-validator.php';
+require_once __DIR__ . '/../includes/class-form-handler.php';
+require_once __DIR__ . '/../includes/class-admin-ajax.php';

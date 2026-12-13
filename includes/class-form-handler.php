@@ -45,9 +45,12 @@ class GTR_Form_Handler {
             wp_die('Security check failed');
         }
 
+        // WordPress adds backslashes to $_POST; remove them before validating or storing.
+        $form_input = wp_unslash($_POST);
+
         // Refuse submissions when the tournament has been locked or archived.
         // Archive is a stricter state but also implies the form is closed.
-        $tournament_slug = sanitize_text_field($_POST['tournament_slug'] ?? 'default');
+        $tournament_slug = sanitize_text_field($form_input['tournament_slug'] ?? 'default');
         if (GTR_Database::is_tournament_archived($tournament_slug)) {
             set_transient('gtr_form_errors', array('archived' => 'This tournament has ended; registration is closed.'), 45);
             return;
@@ -63,34 +66,34 @@ class GTR_Form_Handler {
             return;
         }
 
-        $errors = $this->validate_form_data($_POST);
+        $errors = $this->validate_form_data($form_input);
 
         if (!empty($errors)) {
             set_transient('gtr_form_errors', $errors, 45);
             // Store sanitized form data in transient (not raw $_POST)
             $sanitized_data = array(
-                'tournament_slug' => sanitize_text_field($_POST['tournament_slug'] ?? ''),
-                'first_name' => sanitize_text_field($_POST['first_name'] ?? ''),
-                'last_name' => sanitize_text_field($_POST['last_name'] ?? ''),
-                'player_strength' => sanitize_text_field($_POST['player_strength'] ?? ''),
-                'country' => sanitize_text_field($_POST['country'] ?? ''),
-                'email' => sanitize_email($_POST['email'] ?? ''),
-                'egd_number' => sanitize_text_field($_POST['egd_number'] ?? ''),
-                'gor' => !empty($_POST['gor']) && is_numeric($_POST['gor']) ? intval($_POST['gor']) : '',
-                'phone_number' => sanitize_text_field($_POST['phone_number'] ?? ''),
-                'rounds' => isset($_POST['rounds']) ? array_map('intval', (array) $_POST['rounds']) : array(),
+                'tournament_slug' => sanitize_text_field($form_input['tournament_slug'] ?? ''),
+                'first_name' => sanitize_text_field($form_input['first_name'] ?? ''),
+                'last_name' => sanitize_text_field($form_input['last_name'] ?? ''),
+                'player_strength' => sanitize_text_field($form_input['player_strength'] ?? ''),
+                'country' => sanitize_text_field($form_input['country'] ?? ''),
+                'email' => sanitize_email($form_input['email'] ?? ''),
+                'egd_number' => sanitize_text_field($form_input['egd_number'] ?? ''),
+                'gor' => !empty($form_input['gor']) && is_numeric($form_input['gor']) ? intval($form_input['gor']) : '',
+                'phone_number' => sanitize_text_field($form_input['phone_number'] ?? ''),
+                'rounds' => isset($form_input['rounds']) ? array_map('intval', (array) $form_input['rounds']) : array(),
             );
             set_transient('gtr_form_data', $sanitized_data, 45);
             return;
         }
 
         // Insert registration
-        $success = GTR_Database::insert_registration($_POST);
+        $success = GTR_Database::insert_registration($form_input);
 
         if ($success) {
             // Store tournament rounds configuration if provided
-            $tournament_slug = sanitize_text_field($_POST['tournament_slug'] ?? 'default');
-            $tournament_rounds = isset($_POST['tournament_rounds']) ? intval($_POST['tournament_rounds']) : 0;
+            $tournament_slug = sanitize_text_field($form_input['tournament_slug'] ?? 'default');
+            $tournament_rounds = isset($form_input['tournament_rounds']) ? intval($form_input['tournament_rounds']) : 0;
             if ($tournament_rounds > 0) {
                 GTR_Database::set_tournament_rounds($tournament_slug, $tournament_rounds);
             }
@@ -98,8 +101,8 @@ class GTR_Form_Handler {
             set_transient('gtr_form_success', 'Registration successful!', 45);
             // Redirect to prevent form resubmission (use hidden field, fallback to referer)
             $redirect_url = '';
-            if (!empty($_POST['gtr_redirect_url'])) {
-                $redirect_url = esc_url_raw($_POST['gtr_redirect_url']);
+            if (!empty($form_input['gtr_redirect_url'])) {
+                $redirect_url = esc_url_raw($form_input['gtr_redirect_url']);
             }
             if (empty($redirect_url) || !wp_validate_redirect($redirect_url, false)) {
                 $referer = wp_get_referer();
@@ -113,16 +116,16 @@ class GTR_Form_Handler {
             set_transient('gtr_form_errors', array('database' => 'Failed to save registration. Please try again.'), 45);
             // Store sanitized form data in transient (not raw $_POST)
             $sanitized_data = array(
-                'tournament_slug' => sanitize_text_field($_POST['tournament_slug'] ?? ''),
-                'first_name' => sanitize_text_field($_POST['first_name'] ?? ''),
-                'last_name' => sanitize_text_field($_POST['last_name'] ?? ''),
-                'player_strength' => sanitize_text_field($_POST['player_strength'] ?? ''),
-                'country' => sanitize_text_field($_POST['country'] ?? ''),
-                'email' => sanitize_email($_POST['email'] ?? ''),
-                'egd_number' => sanitize_text_field($_POST['egd_number'] ?? ''),
-                'gor' => !empty($_POST['gor']) && is_numeric($_POST['gor']) ? intval($_POST['gor']) : '',
-                'phone_number' => sanitize_text_field($_POST['phone_number'] ?? ''),
-                'rounds' => isset($_POST['rounds']) ? array_map('intval', (array) $_POST['rounds']) : array(),
+                'tournament_slug' => sanitize_text_field($form_input['tournament_slug'] ?? ''),
+                'first_name' => sanitize_text_field($form_input['first_name'] ?? ''),
+                'last_name' => sanitize_text_field($form_input['last_name'] ?? ''),
+                'player_strength' => sanitize_text_field($form_input['player_strength'] ?? ''),
+                'country' => sanitize_text_field($form_input['country'] ?? ''),
+                'email' => sanitize_email($form_input['email'] ?? ''),
+                'egd_number' => sanitize_text_field($form_input['egd_number'] ?? ''),
+                'gor' => !empty($form_input['gor']) && is_numeric($form_input['gor']) ? intval($form_input['gor']) : '',
+                'phone_number' => sanitize_text_field($form_input['phone_number'] ?? ''),
+                'rounds' => isset($form_input['rounds']) ? array_map('intval', (array) $form_input['rounds']) : array(),
             );
             set_transient('gtr_form_data', $sanitized_data, 45);
         }
