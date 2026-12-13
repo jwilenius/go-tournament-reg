@@ -166,8 +166,17 @@ if (!function_exists('esc_url_raw')) {
     }
 }
 
+if (!function_exists('admin_url')) {
+    function admin_url($path) {
+        return home_url('/wp-admin/' . $path);
+    }
+}
+
 if (!function_exists('add_query_arg')) {
-    function add_query_arg($key, $value, $url) {
+    function add_query_arg($key, $value, $url = null) {
+        if (is_array($key)) {
+            return $value . '&' . http_build_query($key);
+        }
         return $url . '?' . $key . '=' . $value;
     }
 }
@@ -222,6 +231,7 @@ if (!class_exists('GTR_Database')) {
         public static $saved_registration = null;
         public static $insert_succeeds = true;
         public static $rounds = array();
+        public static $deleted_tournament = null;
 
         /** @var object[] Rows returned by get_all_registrations */
         public static $registrations = array();
@@ -231,11 +241,17 @@ if (!class_exists('GTR_Database')) {
             self::$saved_registration = null;
             self::$insert_succeeds = true;
             self::$rounds = array();
+            self::$deleted_tournament = null;
             self::$registrations = array();
         }
     }
 
     class GTR_Database {
+        public static function delete_tournament($slug) {
+            GtrDatabaseStub::$deleted_tournament = $slug;
+            return 1;
+        }
+
         public static function email_exists($email, $tournament_slug = 'default', $exclude_id = null) {
             if (empty($email)) {
                 return false;

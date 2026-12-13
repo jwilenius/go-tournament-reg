@@ -10,6 +10,13 @@ if (!defined('ABSPATH')) {
 
 class GTR_Database {
 
+    private const TOURNAMENT_OPTION_PREFIXES = array(
+        'gtr_tournament_final_count_',
+        'gtr_tournament_archived_',
+        'gtr_tournament_locked_',
+        'gtr_tournament_rounds_',
+    );
+
     /**
      * Create the registrations table
      */
@@ -361,15 +368,9 @@ class GTR_Database {
             "SELECT option_name FROM $wpdb->options
              WHERE option_name LIKE 'gtr_tournament_%'"
         );
-        $prefixes = array(
-            'gtr_tournament_final_count_',
-            'gtr_tournament_archived_',
-            'gtr_tournament_locked_',
-            'gtr_tournament_rounds_',
-        );
         $from_options = array();
         foreach ($option_rows as $option_name) {
-            foreach ($prefixes as $prefix) {
+            foreach (self::TOURNAMENT_OPTION_PREFIXES as $prefix) {
                 if (strpos($option_name, $prefix) === 0) {
                     $slug = substr($option_name, strlen($prefix));
                     if ($slug !== '') {
@@ -385,6 +386,35 @@ class GTR_Database {
         return $all;
     }
 
+    private static function tournament_key(string $slug): string {
+        // Legacy registrations can contain quotes. Stripping them would target another tournament's options.
+        return strpbrk($slug, "'\"\\") === false ? sanitize_key($slug) : $slug;
+    }
+
+    public static function missing_legacy_settings(string $slug): array {
+        $legacy_key = sanitize_key($slug);
+        $key = self::tournament_key($slug);
+        if ($legacy_key === $key) {
+            return array();
+        }
+
+        $missing = array();
+        foreach (self::TOURNAMENT_OPTION_PREFIXES as $prefix) {
+            $value = get_option($prefix . $legacy_key);
+            if ($value !== false && get_option($prefix . $key) === false) {
+                $missing[$prefix] = (int) $value;
+            }
+        }
+        return $missing;
+    }
+
+    public static function copy_legacy_settings(string $slug): void {
+        // An empty archived tournament may still own the old keys. Copy only on admin confirmation.
+        foreach (self::missing_legacy_settings($slug) as $prefix => $value) {
+            add_option($prefix . self::tournament_key($slug), $value);
+        }
+    }
+
     /**
      * Store the number of rounds for a tournament
      * @param string $tournament_slug Tournament identifier
@@ -393,7 +423,7 @@ class GTR_Database {
     public static function set_tournament_rounds($tournament_slug, $rounds) {
         $rounds = max(0, intval($rounds));
         if ($rounds > 0) {
-            update_option('gtr_tournament_rounds_' . sanitize_key($tournament_slug), $rounds);
+            update_option('gtr_tournament_rounds_' . self::tournament_key($tournament_slug), $rounds);
         }
     }
 
@@ -403,7 +433,7 @@ class GTR_Database {
      * @return int Number of rounds (0 if not set)
      */
     public static function get_tournament_rounds($tournament_slug) {
-        return intval(get_option('gtr_tournament_rounds_' . sanitize_key($tournament_slug), 0));
+        return intval(get_option('gtr_tournament_rounds_' . self::tournament_key($tournament_slug), 0));
     }
 
     /**
@@ -415,11 +445,10 @@ class GTR_Database {
      */
     public static function delete_tournament($tournament_slug) {
         $removed = self::delete_all_by_tournament($tournament_slug);
-        $key = sanitize_key($tournament_slug);
-        delete_option('gtr_tournament_rounds_' . $key);
-        delete_option('gtr_tournament_locked_' . $key);
-        delete_option('gtr_tournament_archived_' . $key);
-        delete_option('gtr_tournament_final_count_' . $key);
+        $key = self::tournament_key($tournament_slug);
+        foreach (self::TOURNAMENT_OPTION_PREFIXES as $prefix) {
+            delete_option($prefix . $key);
+        }
         return (int) $removed;
     }
 
@@ -429,7 +458,7 @@ class GTR_Database {
      */
     public static function set_tournament_locked($tournament_slug, $locked) {
         update_option(
-            'gtr_tournament_locked_' . sanitize_key($tournament_slug),
+            'gtr_tournament_locked_' . self::tournament_key($tournament_slug),
             $locked ? 1 : 0
         );
     }
@@ -438,10 +467,7 @@ class GTR_Database {
      * @return bool True if the tournament has been locked by an admin.
      */
     public static function is_tournament_locked($tournament_slug) {
-        return (bool) get_option(
-            'gtr_tournament_locked_' . sanitize_key($tournament_slug),
-            0
-        );
+        return (bool) get_option('gtr_tournament_locked_' . self::tournament_key($tournament_slug), 0);
     }
 
     /**
@@ -451,7 +477,7 @@ class GTR_Database {
      */
     public static function set_tournament_archived($tournament_slug, $archived) {
         update_option(
-            'gtr_tournament_archived_' . sanitize_key($tournament_slug),
+            'gtr_tournament_archived_' . self::tournament_key($tournament_slug),
             $archived ? 1 : 0
         );
     }
@@ -460,10 +486,7 @@ class GTR_Database {
      * @return bool True if the tournament has been archived by an admin.
      */
     public static function is_tournament_archived($tournament_slug) {
-        return (bool) get_option(
-            'gtr_tournament_archived_' . sanitize_key($tournament_slug),
-            0
-        );
+        return (bool) get_option('gtr_tournament_archived_' . self::tournament_key($tournament_slug), 0);
     }
 
     /**
@@ -473,7 +496,7 @@ class GTR_Database {
      */
     public static function set_tournament_final_count($tournament_slug, $count) {
         update_option(
-            'gtr_tournament_final_count_' . sanitize_key($tournament_slug),
+            'gtr_tournament_final_count_' . self::tournament_key($tournament_slug),
             max(0, intval($count))
         );
     }
@@ -484,10 +507,7 @@ class GTR_Database {
      *                  count when this returns null.
      */
     public static function get_tournament_final_count($tournament_slug) {
-        $value = get_option(
-            'gtr_tournament_final_count_' . sanitize_key($tournament_slug),
-            null
-        );
+        $value = get_option('gtr_tournament_final_count_' . self::tournament_key($tournament_slug), null);
         return $value === null || $value === false ? null : intval($value);
     }
 }
