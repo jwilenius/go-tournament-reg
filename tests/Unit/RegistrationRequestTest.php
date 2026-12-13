@@ -63,6 +63,22 @@ class RegistrationRequestTest extends TestCase {
         $this->assertSame($name_at_limit, GtrDatabaseStub::$saved_registration['last_name'] ?? null);
     }
 
+    public function testRequiredFieldsMustContainTextAfterSanitization() {
+        $_POST = $this->slashedRegistration(array(
+            'first_name' => " \t ",
+            'last_name' => '<i></i>',
+            'phone_number' => "\u{00A0}",
+        ));
+        $handler = new GTR_Form_Handler();
+        $handler->handle_form_submission();
+
+        $this->assertNull(GtrDatabaseStub::$saved_registration);
+        $errors = $handler->get_form_state('default')['errors'];
+        $this->assertArrayHasKey('first_name', $errors);
+        $this->assertArrayHasKey('last_name', $errors);
+        $this->assertArrayHasKey('phone_number', $errors);
+    }
+
     public function testInlineEditSavesNameWithoutBackslash() {
         $_POST = $this->slashedRegistration(array('id' => '7'));
 
