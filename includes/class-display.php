@@ -105,7 +105,7 @@ class GTR_Display {
         <div id="gtr-registration" class="gtr-registration-form">
             <h2>Tournament Registration <a href="#gtr-registration" class="gtr-anchor-link" title="Copy link to this section">&#x1F517;</a></h2>
             <form method="post" action="" class="gtr-form">
-                <?php wp_nonce_field('gtr_registration_form', 'gtr_nonce'); ?>
+                <?php wp_nonce_field(GTR_Form_Handler::registration_nonce_action($tournament_slug, $rounds), 'gtr_nonce'); ?>
                 <input type="hidden" name="tournament_slug" value="<?php echo esc_attr($tournament_slug); ?>" />
                 <input type="hidden" name="gtr_redirect_url" value="<?php echo esc_url(get_permalink()); ?>" />
 

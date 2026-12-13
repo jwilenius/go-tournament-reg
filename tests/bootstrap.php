@@ -144,7 +144,13 @@ if (!function_exists('add_action')) {
 
 if (!function_exists('wp_verify_nonce')) {
     function wp_verify_nonce($nonce, $action) {
-        return 1;
+        return $nonce === $action ? 1 : false;
+    }
+}
+
+if (!function_exists('wp_die')) {
+    function wp_die($message) {
+        throw new RequestEndedException($message);
     }
 }
 
@@ -215,6 +221,7 @@ if (!class_exists('GTR_Database')) {
         /** @var array|null Data passed to the last insert_registration or update_registration call */
         public static $saved_registration = null;
         public static $insert_succeeds = true;
+        public static $rounds = array();
 
         /** @var object[] Rows returned by get_all_registrations */
         public static $registrations = array();
@@ -223,6 +230,7 @@ if (!class_exists('GTR_Database')) {
             self::$rows = array();
             self::$saved_registration = null;
             self::$insert_succeeds = true;
+            self::$rounds = array();
             self::$registrations = array();
         }
     }
@@ -261,7 +269,11 @@ if (!class_exists('GTR_Database')) {
         }
 
         public static function get_tournament_rounds($tournament_slug) {
-            return 0;
+            return GtrDatabaseStub::$rounds[$tournament_slug] ?? 0;
+        }
+
+        public static function set_tournament_rounds($tournament_slug, $rounds) {
+            GtrDatabaseStub::$rounds[$tournament_slug] = $rounds;
         }
 
         public static function is_tournament_archived($tournament_slug) {

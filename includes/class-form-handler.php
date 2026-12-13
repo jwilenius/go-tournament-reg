@@ -17,6 +17,10 @@ class GTR_Form_Handler {
         return $this->form_state[$tournament_slug] ?? array();
     }
 
+    public static function registration_nonce_action(string $tournament_slug, int $rounds): string {
+        return "gtr_registration_form:$tournament_slug:$rounds";
+    }
+
     public function __construct() {
         add_action('init', array($this, 'handle_form_submission'));
         add_action('wp_ajax_gtr_egd_lookup', array($this, 'handle_egd_lookup'));
@@ -48,16 +52,26 @@ class GTR_Form_Handler {
             return;
         }
 
-        if (!wp_verify_nonce($_POST['gtr_nonce'], 'gtr_registration_form')) {
-            wp_die('Security check failed');
-        }
-
         // WordPress adds backslashes to $_POST; remove them before validating or storing.
         $form_input = wp_unslash($_POST);
+        $slug = $form_input['tournament_slug'] ?? 'default';
+        $rounds = $form_input['tournament_rounds'] ?? '0';
+        if (!is_string($slug) || !is_string($rounds) || !preg_match('/^[0-9]+$/D', $rounds) || (int) $rounds > 20) {
+            wp_die('Invalid tournament settings.');
+        }
+
+        $tournament_rounds = (int) $rounds;
+        $action = self::registration_nonce_action($slug, $tournament_rounds);
+        if (!wp_verify_nonce($form_input['gtr_nonce'], $action)) {
+            wp_die('Security check failed. Reload the registration page and try again.');
+        }
+        if ($tournament_rounds === 0) {
+            unset($form_input['rounds']);
+        }
 
         // Refuse submissions when the tournament has been locked or archived.
         // Archive is a stricter state but also implies the form is closed.
-        $tournament_slug = sanitize_text_field($form_input['tournament_slug'] ?? 'default');
+        $tournament_slug = sanitize_text_field($slug);
         if (GTR_Database::is_tournament_archived($tournament_slug)) {
             $this->form_state[$tournament_slug]['errors'] = array('archived' => 'This tournament has ended; registration is closed.');
             return;
@@ -73,7 +87,7 @@ class GTR_Form_Handler {
             return;
         }
 
-        $errors = $this->validate_form_data($form_input);
+        $errors = $this->validate_form_data($form_input, $tournament_slug, $tournament_rounds);
         if (empty($errors) && !GTR_Database::insert_registration($form_input)) {
             $errors['database'] = 'Failed to save registration. Please try again.';
         }
@@ -95,7 +109,6 @@ class GTR_Form_Handler {
             return;
         }
 
-        $tournament_rounds = intval($form_input['tournament_rounds'] ?? 0);
         if ($tournament_rounds > 0) {
             GTR_Database::set_tournament_rounds($tournament_slug, $tournament_rounds);
         }
@@ -116,7 +129,7 @@ class GTR_Form_Handler {
      *
      * Normalizes $_POST into the shape the shared validator expects, then delegates.
      */
-    private function validate_form_data($data) {
+    private function validate_form_data($data, string $tournament_slug, int $tournament_rounds) {
         $rounds = array();
         if (isset($data['rounds'])) {
             $rounds = array_values(array_filter(array_map('intval', (array) $data['rounds'])));
@@ -134,8 +147,8 @@ class GTR_Form_Handler {
         );
 
         $options = array(
-            'tournament_slug' => sanitize_text_field($data['tournament_slug'] ?? 'default'),
-            'tournament_rounds' => isset($data['tournament_rounds']) ? intval($data['tournament_rounds']) : 0,
+            'tournament_slug' => $tournament_slug,
+            'tournament_rounds' => $tournament_rounds,
             'exclude_id' => null,
         );
 

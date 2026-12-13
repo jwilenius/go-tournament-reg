@@ -1,11 +1,11 @@
 <?php
 /**
- * Tests that request handlers remove the backslashes WordPress adds to $_POST
+ * Tests for public registration and inline editing with WordPress request data.
  */
 
 use PHPUnit\Framework\TestCase;
 
-class SlashedInputTest extends TestCase {
+class RegistrationRequestTest extends TestCase {
 
     protected function setUp(): void {
         clear_mock_transients();
@@ -72,11 +72,52 @@ class SlashedInputTest extends TestCase {
         $this->assertSame("O'Brien", GtrDatabaseStub::$saved_registration['last_name']);
     }
 
+    public function testFormCanSetTheConfiguredRoundCountOnFirstRegistration() {
+        $_POST = $this->slashedRegistration(array(
+            'gtr_nonce' => 'gtr_registration_form:default:3',
+            'tournament_rounds' => '3',
+        ));
+        $_POST['rounds'] = array('1', '3');
+
+        $result = $this->endOfRequest(array(new GTR_Form_Handler(), 'handle_form_submission'));
+
+        $this->assertSame('redirect', $result);
+        $this->assertSame(3, GTR_Database::get_tournament_rounds('default'));
+    }
+
+    public function testModifiedRoundCountOrTournamentCannotChangeSettings() {
+        GtrDatabaseStub::$rounds = array('default' => 3);
+        foreach (array(array('default', '20'), array('default', '0'), array('other', '3')) as [$slug, $count]) {
+            $_POST = $this->slashedRegistration(array(
+                'gtr_nonce' => 'gtr_registration_form:default:3',
+                'tournament_rounds' => $count,
+                'tournament_slug' => $slug,
+            ));
+            $_POST['rounds'] = array('1');
+
+            $result = $this->endOfRequest(array(new GTR_Form_Handler(), 'handle_form_submission'));
+
+            $this->assertStringContainsString('Security check failed', $result);
+            $this->assertNull(GtrDatabaseStub::$saved_registration);
+            $this->assertSame(array('default' => 3), GtrDatabaseStub::$rounds);
+        }
+    }
+
+    public function testUnconfiguredTournamentIgnoresSubmittedRounds() {
+        $_POST = $this->slashedRegistration();
+        $_POST['rounds'] = array('3');
+
+        $result = $this->endOfRequest(array(new GTR_Form_Handler(), 'handle_form_submission'));
+
+        $this->assertSame('redirect', $result);
+        $this->assertArrayNotHasKey('rounds', GtrDatabaseStub::$saved_registration);
+    }
+
     private function slashedRegistration(array $overrides = array()): array {
         return array_map('addslashes', array_merge(array(
             'gtr_submit' => '',
-            'gtr_nonce' => 'nonce',
-            'nonce' => 'nonce',
+            'gtr_nonce' => 'gtr_registration_form:default:0',
+            'nonce' => 'gtr_update_registration',
             'tournament_slug' => 'default',
             'first_name' => 'Pat',
             'last_name' => "O'Brien",
