@@ -10,6 +10,9 @@ if (!defined('ABSPATH')) {
 
 class GTR_Form_Handler {
 
+    private const EGD_LOOKUPS_PER_MINUTE = 10;
+    private const EGD_RATE_LOCK_WAIT_SECONDS = 2;
+
     // Rejected submissions render in the same request. Never cache contact details.
     private $form_state = array();
 
@@ -368,9 +371,32 @@ class GTR_Form_Handler {
     private function check_egd_rate_limit() {
         $ip = isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : 'unknown';
         $transient_key = 'gtr_egd_rate_' . md5($ip);
-        $attempts = get_transient($transient_key);
 
-        if ($attempts !== false && $attempts >= 10) {
+        // Without the lock, parallel requests all read the same count and all pass.
+        $lock = GTR_Database::acquire_named_lock($transient_key, self::EGD_RATE_LOCK_WAIT_SECONDS);
+        if ($lock === GTR_Database::LOCK_TIMED_OUT) {
+            return false;
+        }
+        if ($lock === GTR_Database::LOCK_UNAVAILABLE) {
+            // Refusing here would break every lookup on databases without named locks.
+            error_log('Go Tournament Registration: GET_LOCK failed, so the EGD rate limit runs without a lock.');
+            return $this->count_egd_lookup($transient_key);
+        }
+
+        try {
+            return $this->count_egd_lookup($transient_key);
+        } finally {
+            GTR_Database::release_named_lock($transient_key);
+        }
+    }
+
+    /**
+     * Count one lookup against the per-minute limit.
+     * @return bool False if the limit was already reached.
+     */
+    private function count_egd_lookup(string $transient_key): bool {
+        $attempts = get_transient($transient_key);
+        if ($attempts !== false && $attempts >= self::EGD_LOOKUPS_PER_MINUTE) {
             return false;
         }
 

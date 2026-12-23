@@ -236,6 +236,12 @@ if (!class_exists('GTR_Database')) {
         /** @var object[] Rows returned by get_all_registrations */
         public static $registrations = array();
 
+        /** @var array<string, true> Named locks currently held, keyed by name */
+        public static $held_locks = array();
+
+        /** @var bool False simulates a database that rejects GET_LOCK */
+        public static $has_named_locks = true;
+
         public static function reset() {
             self::$rows = array();
             self::$saved_registration = null;
@@ -243,6 +249,8 @@ if (!class_exists('GTR_Database')) {
             self::$rounds = array();
             self::$deleted_tournament = null;
             self::$registrations = array();
+            self::$held_locks = array();
+            self::$has_named_locks = true;
         }
     }
 
@@ -298,6 +306,26 @@ if (!class_exists('GTR_Database')) {
 
         public static function is_tournament_locked($tournament_slug) {
             return false;
+        }
+
+        public const LOCK_ACQUIRED = 'acquired';
+        public const LOCK_TIMED_OUT = 'timed_out';
+        public const LOCK_UNAVAILABLE = 'unavailable';
+
+        // A held lock can never be released while one test thread waits, so waiting always times out.
+        public static function acquire_named_lock(string $name, int $wait_seconds): string {
+            if (!GtrDatabaseStub::$has_named_locks) {
+                return self::LOCK_UNAVAILABLE;
+            }
+            if (isset(GtrDatabaseStub::$held_locks[$name])) {
+                return self::LOCK_TIMED_OUT;
+            }
+            GtrDatabaseStub::$held_locks[$name] = true;
+            return self::LOCK_ACQUIRED;
+        }
+
+        public static function release_named_lock(string $name): void {
+            unset(GtrDatabaseStub::$held_locks[$name]);
         }
     }
 }

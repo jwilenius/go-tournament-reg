@@ -17,6 +17,10 @@ class GTR_Database {
         'gtr_tournament_rounds_',
     );
 
+    public const LOCK_ACQUIRED = 'acquired';
+    public const LOCK_TIMED_OUT = 'timed_out';
+    public const LOCK_UNAVAILABLE = 'unavailable';
+
     /**
      * Create the registrations table
      */
@@ -509,5 +513,44 @@ class GTR_Database {
     public static function get_tournament_final_count($tournament_slug) {
         $value = get_option('gtr_tournament_final_count_' . self::tournament_key($tournament_slug), null);
         return $value === null || $value === false ? null : intval($value);
+    }
+
+    /**
+     * Take a MySQL named lock for this site, waiting up to `$wait_seconds`
+     * for another connection to release it. The lock ends with the
+     * connection if `release_named_lock` is never called.
+     *
+     * @return string `LOCK_ACQUIRED`, `LOCK_TIMED_OUT`, or `LOCK_UNAVAILABLE`
+     *                when the database rejects `GET_LOCK`, as Galera clusters
+     *                and the SQLite drop-in do.
+     */
+    public static function acquire_named_lock(string $name, int $wait_seconds): string {
+        global $wpdb;
+
+        $result = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, %d)', self::site_lock_name($name), $wait_seconds));
+        if ($result === '1') {
+            return self::LOCK_ACQUIRED;
+        }
+        if ($result === '0') {
+            return self::LOCK_TIMED_OUT;
+        }
+        return self::LOCK_UNAVAILABLE;
+    }
+
+    public static function release_named_lock(string $name): void {
+        global $wpdb;
+
+        $wpdb->query($wpdb->prepare('SELECT RELEASE_LOCK(%s)', self::site_lock_name($name)));
+    }
+
+    /**
+     * Named locks are shared by every database on the MySQL server. Separate
+     * installs mostly keep the `wp_` prefix, so the name needs both the
+     * database and the prefix. The hash keeps it within MySQL's 64 characters.
+     */
+    private static function site_lock_name(string $name): string {
+        global $wpdb;
+
+        return 'gtr_' . md5(DB_NAME . '|' . $wpdb->prefix . '|' . $name);
     }
 }
