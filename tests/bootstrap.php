@@ -49,6 +49,10 @@ if (!function_exists('is_email')) {
 global $mock_transients;
 $mock_transients = [];
 
+/** @var array<string, int> Expiration in seconds of each transient, as last set */
+global $mock_transient_expirations;
+$mock_transient_expirations = [];
+
 /**
  * Mock WordPress get_transient function
  */
@@ -64,8 +68,9 @@ if (!function_exists('get_transient')) {
  */
 if (!function_exists('set_transient')) {
     function set_transient($key, $value, $expiration = 0) {
-        global $mock_transients;
+        global $mock_transients, $mock_transient_expirations;
         $mock_transients[$key] = $value;
+        $mock_transient_expirations[$key] = $expiration;
         return true;
     }
 }
@@ -85,8 +90,9 @@ if (!function_exists('delete_transient')) {
  * Clear all mock transients (for test isolation)
  */
 function clear_mock_transients() {
-    global $mock_transients;
+    global $mock_transients, $mock_transient_expirations;
     $mock_transients = [];
+    $mock_transient_expirations = [];
 }
 
 /**
@@ -242,6 +248,9 @@ if (!class_exists('GTR_Database')) {
         /** @var bool False simulates a database that rejects GET_LOCK */
         public static $has_named_locks = true;
 
+        /** @var string Error that the last lock query left, as wpdb's last_error */
+        public static $last_query_error = '';
+
         public static function reset() {
             self::$rows = array();
             self::$saved_registration = null;
@@ -251,6 +260,7 @@ if (!class_exists('GTR_Database')) {
             self::$registrations = array();
             self::$held_locks = array();
             self::$has_named_locks = true;
+            self::$last_query_error = '';
         }
     }
 
@@ -326,6 +336,10 @@ if (!class_exists('GTR_Database')) {
 
         public static function release_named_lock(string $name): void {
             unset(GtrDatabaseStub::$held_locks[$name]);
+        }
+
+        public static function last_query_error(): string {
+            return GtrDatabaseStub::$last_query_error;
         }
     }
 }

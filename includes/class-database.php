@@ -522,12 +522,16 @@ class GTR_Database {
      *
      * @return string `LOCK_ACQUIRED`, `LOCK_TIMED_OUT`, or `LOCK_UNAVAILABLE`
      *                when the database rejects `GET_LOCK`, as Galera clusters
-     *                and the SQLite drop-in do.
+     *                and the SQLite drop-in do. wpdb does not log the error;
+     *                `last_query_error` returns it.
      */
     public static function acquire_named_lock(string $name, int $wait_seconds): string {
         global $wpdb;
 
+        // With WP_DEBUG_DISPLAY on, a printed error breaks the redirect or JSON reply that follows.
+        $were_errors_suppressed = $wpdb->suppress_errors();
         $result = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, %d)', self::site_lock_name($name), $wait_seconds));
+        $wpdb->suppress_errors($were_errors_suppressed);
         if ($result === '1') {
             return self::LOCK_ACQUIRED;
         }
@@ -540,7 +544,18 @@ class GTR_Database {
     public static function release_named_lock(string $name): void {
         global $wpdb;
 
+        $were_errors_suppressed = $wpdb->suppress_errors();
         $wpdb->query($wpdb->prepare('SELECT RELEASE_LOCK(%s)', self::site_lock_name($name)));
+        $wpdb->suppress_errors($were_errors_suppressed);
+        if ($wpdb->last_error !== '') {
+            error_log("Go Tournament Registration: RELEASE_LOCK failed, so the lock stays until the database connection closes. Database error: $wpdb->last_error");
+        }
+    }
+
+    public static function last_query_error(): string {
+        global $wpdb;
+
+        return $wpdb->last_error;
     }
 
     /**

@@ -10,8 +10,17 @@ if (!defined('ABSPATH')) {
 
 class GTR_Form_Handler {
 
-    private const EGD_LOOKUPS_PER_MINUTE = 10;
-    private const EGD_RATE_LOCK_WAIT_SECONDS = 2;
+    public const RATE_COUNTED = 'counted';
+    public const RATE_LIMITED = 'limited';
+    public const RATE_LOCK_BUSY = 'lock_busy';
+
+    // Per IP. The key prefixes name existing transients, so keep them.
+    private const RATE_LIMITS = array(
+        'registration' => array('key_prefix' => 'gtr_rate_', 'per_window' => 20, 'window_seconds' => 600),
+        'EGD lookup' => array('key_prefix' => 'gtr_egd_rate_', 'per_window' => 10, 'window_seconds' => 60),
+    );
+    private const RATE_LOCK_WAIT_SECONDS = 2;
+    private const LOCK_FAILURE_LOG_INTERVAL_SECONDS = 3600;
 
     // Rejected submissions render in the same request. Never cache contact details.
     private $form_state = array();
@@ -31,20 +40,57 @@ class GTR_Form_Handler {
     }
 
     /**
-     * Check rate limit for form submissions
-     * @return bool True if within limit, false if rate limited
+     * Count one request from this IP against a limit in `RATE_LIMITS`, under a named lock.
+     * @return string `RATE_COUNTED`, `RATE_LIMITED`, or `RATE_LOCK_BUSY` when the lock wait timed out.
      */
-    private function check_rate_limit() {
+    private function count_request(string $rate_limit_name): string {
+        $rate_limit = self::RATE_LIMITS[$rate_limit_name];
         $ip = isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : 'unknown';
-        $transient_key = 'gtr_rate_' . md5($ip);
-        $attempts = get_transient($transient_key);
+        $transient_key = $rate_limit['key_prefix'] . md5($ip);
 
-        if ($attempts !== false && $attempts >= 20) {
-            return false; // Rate limited: 20 submissions per 10 minutes
+        // Without the lock, parallel requests all read the same count and all pass.
+        $lock = GTR_Database::acquire_named_lock($transient_key, self::RATE_LOCK_WAIT_SECONDS);
+        if ($lock === GTR_Database::LOCK_TIMED_OUT) {
+            return self::RATE_LOCK_BUSY;
+        }
+        if ($lock === GTR_Database::LOCK_UNAVAILABLE) {
+            // Refusing here would break every request on databases without named locks.
+            $this->log_unlocked_rate_limit($rate_limit_name, $rate_limit);
+            return $this->increment_request_count($transient_key, $rate_limit);
         }
 
-        set_transient($transient_key, ($attempts ?: 0) + 1, 600);
-        return true;
+        try {
+            return $this->increment_request_count($transient_key, $rate_limit);
+        } finally {
+            GTR_Database::release_named_lock($transient_key);
+        }
+    }
+
+    /**
+     * @return string `RATE_COUNTED`, or `RATE_LIMITED` with the count unchanged.
+     */
+    private function increment_request_count(string $transient_key, array $rate_limit): string {
+        $attempts = get_transient($transient_key);
+        if ($attempts !== false && $attempts >= $rate_limit['per_window']) {
+            return self::RATE_LIMITED;
+        }
+
+        set_transient($transient_key, ($attempts ?: 0) + 1, $rate_limit['window_seconds']);
+        return self::RATE_COUNTED;
+    }
+
+    // Databases without named locks fail on every request, so log each limit at most once per interval.
+    private function log_unlocked_rate_limit(string $rate_limit_name, array $rate_limit): void {
+        // Read it before get_transient runs a query of its own.
+        $database_error = GTR_Database::last_query_error();
+        $logged_key = $rate_limit['key_prefix'] . 'lock_failure_logged';
+        if (get_transient($logged_key) !== false) {
+            return;
+        }
+
+        set_transient($logged_key, 1, self::LOCK_FAILURE_LOG_INTERVAL_SECONDS);
+        $cause = $database_error !== '' ? $database_error : 'none reported';
+        error_log("Go Tournament Registration: GET_LOCK failed, so the $rate_limit_name rate limit runs without a lock. This message repeats at most once an hour. Database error: $cause");
     }
 
     /**
@@ -84,9 +130,13 @@ class GTR_Form_Handler {
             return;
         }
 
-        // Check rate limit
-        if (!$this->check_rate_limit()) {
+        $rate_limit = $this->count_request('registration');
+        if ($rate_limit === self::RATE_LIMITED) {
             $this->form_state[$tournament_slug]['errors'] = array('rate_limit' => 'Too many submissions. Please try again later.');
+            return;
+        }
+        if ($rate_limit === self::RATE_LOCK_BUSY) {
+            $this->keep_rejected_form($tournament_slug, $form_input, array('busy' => 'The server is busy. Please submit the form again.'));
             return;
         }
 
@@ -96,19 +146,7 @@ class GTR_Form_Handler {
         }
 
         if (!empty($errors)) {
-            nocache_headers();
-            $this->form_state[$tournament_slug]['errors'] = $errors;
-            $this->form_state[$tournament_slug]['data'] = array(
-                'first_name' => sanitize_text_field($form_input['first_name'] ?? ''),
-                'last_name' => sanitize_text_field($form_input['last_name'] ?? ''),
-                'player_strength' => sanitize_text_field($form_input['player_strength'] ?? ''),
-                'country' => sanitize_text_field($form_input['country'] ?? ''),
-                'email' => sanitize_email($form_input['email'] ?? ''),
-                'egd_number' => sanitize_text_field($form_input['egd_number'] ?? ''),
-                'gor' => !empty($form_input['gor']) && is_numeric($form_input['gor']) ? intval($form_input['gor']) : '',
-                'phone_number' => sanitize_text_field($form_input['phone_number'] ?? ''),
-                'rounds' => isset($form_input['rounds']) ? array_map('intval', (array) $form_input['rounds']) : array(),
-            );
+            $this->keep_rejected_form($tournament_slug, $form_input, $errors);
             return;
         }
 
@@ -125,6 +163,25 @@ class GTR_Form_Handler {
         }
         wp_redirect(add_query_arg('registered', $receipt, $redirect_url) . '#gtr-participants');
         exit;
+    }
+
+    /**
+     * Show the errors with the form refilled, so the player can submit again without retyping.
+     */
+    private function keep_rejected_form(string $tournament_slug, array $form_input, array $errors): void {
+        nocache_headers();
+        $this->form_state[$tournament_slug]['errors'] = $errors;
+        $this->form_state[$tournament_slug]['data'] = array(
+            'first_name' => sanitize_text_field($form_input['first_name'] ?? ''),
+            'last_name' => sanitize_text_field($form_input['last_name'] ?? ''),
+            'player_strength' => sanitize_text_field($form_input['player_strength'] ?? ''),
+            'country' => sanitize_text_field($form_input['country'] ?? ''),
+            'email' => sanitize_email($form_input['email'] ?? ''),
+            'egd_number' => sanitize_text_field($form_input['egd_number'] ?? ''),
+            'gor' => !empty($form_input['gor']) && is_numeric($form_input['gor']) ? intval($form_input['gor']) : '',
+            'phone_number' => sanitize_text_field($form_input['phone_number'] ?? ''),
+            'rounds' => isset($form_input['rounds']) ? array_map('intval', (array) $form_input['rounds']) : array(),
+        );
     }
 
     /**
@@ -166,7 +223,8 @@ class GTR_Form_Handler {
             wp_send_json_error(array('message' => 'Security check failed'), 403);
         }
 
-        if (!$this->check_egd_rate_limit()) {
+        // A lock timeout is refused here too, as a lost lookup costs only a retry.
+        if ($this->count_request('EGD lookup') !== self::RATE_COUNTED) {
             wp_send_json_error(array('message' => 'Too many requests. Please wait a moment.'), 429);
         }
 
@@ -363,45 +421,6 @@ class GTR_Form_Handler {
             return $name;
         }
         return $parts[0];
-    }
-
-    /**
-     * Check rate limit for EGD lookups (10 per minute per IP)
-     */
-    private function check_egd_rate_limit() {
-        $ip = isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : 'unknown';
-        $transient_key = 'gtr_egd_rate_' . md5($ip);
-
-        // Without the lock, parallel requests all read the same count and all pass.
-        $lock = GTR_Database::acquire_named_lock($transient_key, self::EGD_RATE_LOCK_WAIT_SECONDS);
-        if ($lock === GTR_Database::LOCK_TIMED_OUT) {
-            return false;
-        }
-        if ($lock === GTR_Database::LOCK_UNAVAILABLE) {
-            // Refusing here would break every lookup on databases without named locks.
-            error_log('Go Tournament Registration: GET_LOCK failed, so the EGD rate limit runs without a lock.');
-            return $this->count_egd_lookup($transient_key);
-        }
-
-        try {
-            return $this->count_egd_lookup($transient_key);
-        } finally {
-            GTR_Database::release_named_lock($transient_key);
-        }
-    }
-
-    /**
-     * Count one lookup against the per-minute limit.
-     * @return bool False if the limit was already reached.
-     */
-    private function count_egd_lookup(string $transient_key): bool {
-        $attempts = get_transient($transient_key);
-        if ($attempts !== false && $attempts >= self::EGD_LOOKUPS_PER_MINUTE) {
-            return false;
-        }
-
-        set_transient($transient_key, ($attempts ?: 0) + 1, 60);
-        return true;
     }
 
     /**

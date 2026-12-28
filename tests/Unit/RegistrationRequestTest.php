@@ -14,6 +14,7 @@ class RegistrationRequestTest extends TestCase {
 
     protected function tearDown(): void {
         $_POST = array();
+        unset($_SERVER['REMOTE_ADDR']);
     }
 
     public function testRegistrationSavesNameWithoutBackslash() {
@@ -52,6 +53,20 @@ class RegistrationRequestTest extends TestCase {
         $this->assertArrayHasKey('database', $state['errors']);
         $this->assertSame('pat@example.com', $state['data']['email']);
         $this->assertSame(array(), (new GTR_Form_Handler())->get_form_state('default'));
+    }
+
+    public function testBusyRateLimitLockKeepsTheFormForAnotherTry() {
+        $_SERVER['REMOTE_ADDR'] = '203.0.113.9';
+        GTR_Database::acquire_named_lock('gtr_rate_' . md5('203.0.113.9'), 0);
+        $_POST = $this->slashedRegistration();
+        $handler = new GTR_Form_Handler();
+
+        $handler->handle_form_submission();
+
+        $this->assertNull(GtrDatabaseStub::$saved_registration);
+        $state = $handler->get_form_state('default');
+        $this->assertSame(array('busy'), array_keys($state['errors']));
+        $this->assertSame('pat@example.com', $state['data']['email']);
     }
 
     public function testNameLengthLimitIgnoresAddedBackslash() {
